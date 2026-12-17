@@ -1133,7 +1133,7 @@
 </head>
 <body>
 <div class="container">
-  <h1>📋 Опросный лист для подбора узла регулирования HitermBOX ОТОПЛЕНИЕ</h1>
+  <h1>📋 Опросный лист для подбора узла регулирования HitermBOX ОТОПЛЕНИЕ v.1</h1>
 
   <div id="errorSummary" class="error-summary"></div>
 
@@ -1255,11 +1255,17 @@
       <label><input type="radio" name="dispatch" value="mbus" checked> M-Bus</label>
       <label><input type="radio" name="dispatch" value="rs485"> RS-485</label>
     </div>
+        <div class="dispatch-block" id="meterPlaceBlock">
+      <span style="font-weight:600; font-size:13px; color:#de4f2f;">Место установки:</span>
+      <label><input type="radio" name="meter_place" value="supply" checked> Подающий коллектор (S)</label>
+      <label><input type="radio" name="meter_place" value="return"> Обратный коллектор (R)</label>
+    </div>
   </div>
   <div class="param-group">
     <div class="param-group-title">Воздухоотводчик *</div>
     <div class="radio-group">
       <label><input type="radio" name="air_vent" value="auto" checked> Автоматический</label>
+      <label><input type="radio" name="air_vent" value="auto_ball"> Автоматический + шаровой кран</label>
       <label><input type="radio" name="air_vent" value="manual"> Ручной</label>
     </div>
   </div>
@@ -1348,7 +1354,13 @@
   <div style="margin-top: 15px;">
     <button type="button" class="btn-add" id="btnAddNodeType" style="width: 100%;">＋ Добавить тип узла</button>
   </div>
-
+  <div class="param-group" id="consentBlock" style="margin-top:20px; background:#fff5f2;">
+    <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px; line-height:1.5;">
+      <input type="checkbox" id="consentCheckbox" style="margin-top:3px; flex-shrink:0;">
+      <span>Я даю согласие на обработку моих персональных данных (контактное лицо, e-mail, телефон) в соответствии с 152-ФЗ «О персональных данных» в целях подготовки опросного листа и подбора оборудования.</span>
+    </label>
+    <div class="dn-error-hint" id="consentError" style="display:none;">⚠ Без согласия на обработку персональных данных форма не может быть отправлена</div>
+  </div>
   <div class="actions">
     <div class="tooltip-wrapper">
       <button type="button" class="btn-save" id="btnSaveForm">💾 Сохранить форму</button>
@@ -1669,6 +1681,31 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
   }
 };
 
+  // Единый сборщик "хвоста" маркировки (прибор + место + диспетчеризация + диаметр)
+  function getMeterTail(typeId) {
+    const data = nodeTypesData[typeId] || {};
+    const meterVal = document.querySelector('input[name="heat_meter"]:checked')?.value || 'none';
+    const isOffice = (data.nodeType || 'floor') === 'office';
+    const aptCount = data.apartments || 1;
+    let code = '';
+    if (meterVal === 'ultrasonic') code = isOffice ? '.UHITx1' : '.UHIT';
+    else if (meterVal === 'mechanical') code = isOffice ? '.HITx1' : '.HIT';
+    else if (meterVal === 'insert') code = isOffice ? '.SPx1' : '.SP';
+    else code = ' без ТС';
+    let tail = code, placeCode = '', dispatchCode = '';
+    if (meterVal !== 'none') {
+      const place = document.querySelector('input[name="meter_place"]:checked')?.value || 'supply';
+      placeCode = place === 'return' ? '-R' : '-S';
+      tail += placeCode;
+      if (meterVal === 'ultrasonic' || meterVal === 'mechanical') {
+        const d = document.querySelector('input[name="dispatch"]:checked')?.value || 'mbus';
+        dispatchCode = d === 'rs485' ? '-R' : '-M';
+        tail += dispatchCode;
+      }
+    }
+    return { meterVal, isOffice, code, tail, placeCode, dispatchCode };
+      }
+
   function buildMarketing(typeId) {
     const data = nodeTypesData[typeId];
     if (!data) return '';
@@ -1687,7 +1724,6 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
     const materialCode = material === 'aisi304' ? 'Sst' : 'St';
     const valveVal = document.querySelector('input[name="balance_valve"]:checked')?.value || 'none';
     let valveCode = VALVE_CODES[valveVal] || '';
-    const meterVal = document.querySelector('input[name="heat_meter"]:checked')?.value || 'none';
     const partnerValveDn = data.partnerValve && data.partnerValveDn ? data.partnerValveDn : null;
     
     // ЕСЛИ ОФИСНЫЙ И СТОИТ ГАЛОЧКА "БЕЗ КЛАПАНОВ" -> обнуляем код клапана
@@ -1695,28 +1731,19 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
       valveCode = '';
     }
     
-    const nodeType = data.nodeType || 'floor';
-    let meterCode = '';
-    if (meterVal === 'ultrasonic') meterCode = '.UHIT';
-    else if (meterVal === 'mechanical') meterCode = '.HIT';
-    else if (meterVal === 'insert') meterCode = ' со вставкой';
-    else if (meterVal === 'none') meterCode = ' без ТС';
-    
-    if (nodeType === 'office') {
-      if (meterCode === '.UHIT') meterCode = '.UHITx1';
-      else if (meterCode === '.HIT') meterCode = '.HITx1';
-      else if (meterCode === ' со вставкой') meterCode = ' со вставкой x1';
-    }
+    const mt = getMeterTail(typeId);
     
     const airVentVal = document.querySelector('input[name="air_vent"]:checked')?.value || 'auto';
-    const airVentCode = airVentVal === 'manual' ? '.0' : '';
+    let airVentCode = '';
+    if (airVentVal === 'manual') airVentCode = '.0';
+    else if (airVentVal === 'auto_ball') airVentCode = '.1';
 
     let base = `${aptCount}${sideCode}${connCode}${execCode}.${dnStand}.HM${dnRpd}`;
     if (partnerValveDn) base += `.${partnerValveDn}`;
     if (valveCode) base += `.${valveCode}`;
     base += `${airVentCode}.${dnColl}${materialCode}`;
     
-    return base + meterCode;
+    return base + mt.tail;
   }
 
   // ===== РАСШИФРОВКА МАРКИРОВКИ ДЛЯ TOOLTIP =====
@@ -1737,22 +1764,13 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
     const materialCode = material === 'aisi304' ? 'Sst' : 'St';
     const valveVal = document.querySelector('input[name="balance_valve"]:checked')?.value || 'none';
     let valveCode = VALVE_CODES[valveVal] || '';
-    const meterVal = document.querySelector('input[name="heat_meter"]:checked')?.value || 'none';
     const partnerValveDn = data.partnerValve && data.partnerValveDn ? data.partnerValveDn : null;
     if (data.nodeType === 'office' && data.noValves) {
       valveCode = '';
     }
+    const mt = getMeterTail(typeId);
+    const meterVal = mt.meterVal;
     const nodeType = data.nodeType || 'floor';
-    let meterCode = '';
-    if (meterVal === 'ultrasonic') meterCode = '.UHIT';
-    else if (meterVal === 'mechanical') meterCode = '.HIT';
-    else if (meterVal === 'insert') meterCode = ' со вставкой';
-    else if (meterVal === 'none') meterCode = ' без ТС';
-    if (nodeType === 'office') {
-      if (meterCode === '.UHIT') meterCode = '.UHITx1';
-      else if (meterCode === '.HIT') meterCode = '.HITx1';
-      else if (meterCode === ' со вставкой') meterCode = ' со вставкой x1';
-    }
     
     // Собираем строки расшифровки только для тех частей, которые есть
     const rows = [];
@@ -1810,7 +1828,18 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
                         valveVal === 'combi' ? 'Hiterm Combi (HC)' : '';
       rows.push({ part: '.' + valveCode + '.', desc: valveDesc });
     }
-    
+    // 8.5 Воздухоотводчик (показываем только если он задан кодом)
+    const airVentValTip = document.querySelector('input[name="air_vent"]:checked')?.value || 'auto';
+    let airVentCodeTip = '';
+    if (airVentValTip === 'manual') airVentCodeTip = '.0';
+    else if (airVentValTip === 'auto_ball') airVentCodeTip = '.1';
+    if (airVentCodeTip) {
+      rows.push({
+        part: airVentCodeTip + '.',
+        desc: airVentValTip === 'manual' ? 'Ручной воздухоотводчик (Маевского)' : 'Автоматический воздухоотводчик + шаровой кран'
+      });
+    }
+
     // 9. Диаметр коллектора
     if (dnColl) {
       rows.push({ part: dnColl, desc: 'Диаметр коллектора DN' + dnColl });
@@ -1824,18 +1853,17 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
     const meterDescMap = {
       'ultrasonic': 'Ультразвуковой теплосчётчик (UHIT)',
       'mechanical': 'Механический теплосчётчик (HIT)',
-      'insert': 'Монтажная вставка',
+      'insert': 'Монтажная вставка (SP)',
       'none': 'Приборы учёта отсутствуют'
     };
     let meterDesc = meterDescMap[meterVal] || '';
-    
-    if (nodeType === 'office') {
-      meterDesc += ' (общий на узел, x1)';
-    } else if (nodeType === 'floor' && meterVal !== 'none') {
-      meterDesc += ' (на каждом отводе)';
+    if (nodeType === 'office') meterDesc += ' (общий на узел, x1)';
+    else if (meterVal !== 'none') meterDesc += ' (на каждом отводе)';
+    rows.push({ part: mt.code, desc: meterDesc });
+    if (meterVal !== 'none') {
+      rows.push({ part: mt.placeCode, desc: mt.placeCode === '-R' ? 'Место установки: отводы обратного коллектора' : 'Место установки: отводы подающего коллектора' });
+      if (mt.dispatchCode) rows.push({ part: mt.dispatchCode, desc: mt.dispatchCode === '-R' ? 'Диспетчеризация: RS-485' : 'Диспетчеризация: M-Bus' });
     }
-    
-    rows.push({ part: meterCode, desc: meterDesc });
     
     // Формируем HTML
     let html = '<div class="marketing-tooltip-title">Расшифровка маркировки</div>';
@@ -1906,6 +1934,7 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
     
     const airVentVal = document.querySelector('input[name="air_vent"]:checked')?.value || 'auto';
     if (airVentVal === 'manual') parts.push('ручной воздухоотводчик');
+    else if (airVentVal === 'auto_ball') parts.push('автоматический воздухоотводчик + шаровой кран');
     else parts.push('автоматический воздухоотводчик');
     
     if (data.dnColl) {
@@ -1935,10 +1964,13 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
 
   function updateDispatchVisibility() {
     const meterVal = document.querySelector('input[name="heat_meter"]:checked')?.value || 'none';
+    const hasMeter = meterVal === 'ultrasonic' || meterVal === 'mechanical';
     const dispatchBlock = document.getElementById('dispatchBlock');
-    if (meterVal === 'ultrasonic' || meterVal === 'mechanical') dispatchBlock.classList.add('visible');
-    else dispatchBlock.classList.remove('visible');
+    const placeBlock = document.getElementById('meterPlaceBlock');
+    if (dispatchBlock) dispatchBlock.classList.toggle('visible', hasMeter);
+    if (placeBlock) placeBlock.classList.toggle('visible', hasMeter || meterVal === 'insert');
   }
+
   function toggleCalcInfo(typeId) {
     const body = document.getElementById('ntCalcBody_' + typeId);
     const toggle = document.getElementById('ntCalcToggle_' + typeId);
@@ -2607,7 +2639,9 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
   // === ФУНКЦИЯ СБОРА ОШИБОК (возвращает массив) ===
   function collectErrors() {
     const errors = [];
-    
+        if (!document.getElementById('consentCheckbox')?.checked) {
+      errors.push('Не дано согласие на обработку персональных данных');
+    }
     // 1. Проверка города
     if (!document.getElementById('city').value) {
       errors.push('Не выбран город');
@@ -2714,6 +2748,9 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
     clearErrors(); // Очищаем старые красные рамки
     
     const errors = collectErrors();
+    const consentCb = document.getElementById('consentCheckbox');
+    const consentErr = document.getElementById('consentError');
+    if (consentErr) consentErr.style.display = consentCb.checked ? 'none' : 'block';
     
     // Подсвечиваем поля с ошибками
     if (!document.getElementById('city').value) {
@@ -2791,6 +2828,8 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
     document.querySelectorAll('.invalid').forEach(el => el.classList.remove('invalid'));
     errorSummary.classList.remove('visible');
     errorSummary.innerHTML = '';
+    const consentErr = document.getElementById('consentError');
+    if (consentErr) consentErr.style.display = 'none';
   }
   function getTextValue(radioName, values) {
     const sel = document.querySelector(`input[name="${radioName}"]:checked`);
@@ -2823,7 +2862,7 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
     const a = document.createElement('a');
     const objectName = document.getElementById('object').value || 'форма';
     a.href = url;
-    a.download = `Опросный лист HitermBOX ОВ (${objectName})_${new Date().toISOString().slice(0,10)}.json`;
+    a.download = `Опросный лист HitermBOX ОВ(${objectName})_${new Date().toISOString().slice(0,10)}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -2872,6 +2911,7 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
           const airVentRadio = document.querySelector(`input[name="air_vent"][value="${formData.air_vent}"]`);
           if (airVentRadio) airVentRadio.checked = true;
         }
+        if (formData.consent) document.getElementById('consentCheckbox').checked = true;
         document.getElementById('nodeTypesContainer').innerHTML = '';
         nodeTypeCounter = 0;
         for (const key in formData.nodeTypes) {
@@ -2945,7 +2985,8 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
       dispatchRow.style.display = 'none';
     }
     document.getElementById('pdf_valve').textContent = VALVE_NAMES[document.querySelector('input[name="balance_valve"]:checked')?.value || 'none'];
-    document.getElementById('pdf_air_vent').textContent = document.querySelector('input[name="air_vent"]:checked')?.value === 'manual' ? 'Ручной' : 'Автоматический';
+    const airVentValPDF = document.querySelector('input[name="air_vent"]:checked')?.value || 'auto';
+    document.getElementById('pdf_air_vent').textContent = airVentValPDF === 'manual' ? 'Ручной' : (airVentValPDF === 'auto_ball' ? 'Автоматический + шаровой кран' : 'Автоматический');
     if (cityValue && CITY_DATA[cityValue]) {
       const city = CITY_DATA[cityValue];
       document.getElementById('pdfCityContacts').innerHTML = `<strong>${city.name}</strong><br>${city.address}<br><strong>Тел:</strong> ${city.phone}<br><strong>E-mail:</strong> ${city.email}`;
@@ -3128,7 +3169,9 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
       dispatchText = ' (' + (dispatch === 'mbus' ? 'M-Bus' : 'RS-485') + ')';
     }
     const valveText = VALVE_NAMES[document.querySelector('input[name="balance_valve"]:checked')?.value || 'none'];
-    const airVentText = document.querySelector('input[name="air_vent"]:checked')?.value === 'manual' ? 'Ручной' : 'Автоматический';
+    const airVentValX = document.querySelector('input[name="air_vent"]:checked')?.value || 'auto';
+    const airVentText = airVentValX === 'manual' ? 'Ручной' : (airVentValX === 'auto_ball' ? 'Автоматический + шаровой кран' : 'Автоматический');
+    const airVentDesc = airVentValX === 'manual' ? 'ручной воздухоотводчик' : (airVentValX === 'auto_ball' ? 'автоматический воздухоотводчик + шаровой кран' : 'автоматический воздухоотводчик');
 
     const now = new Date();
     const dateStr = now.toLocaleDateString('ru-RU') + ' ' + now.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
@@ -3263,7 +3306,7 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
       else if (valveVal === 'combi') description += 'клапаны на отводах Hiterm Combi, ';
       else description += 'без балансировочных клапанов на отводах, ';
       
-      description += `${airVentText.toLowerCase()} воздухоотводчик, коллектор DN${data.dnColl || '?'} из ${materialText}, `;
+      description += `${airVentDesc}, коллектор DN${data.dnColl || '?'} из ${materialText}, `;
       
       // === ИСПРАВЛЕНИЕ СКОБОК ДЛЯ ТЕПЛОСЧЁТЧИКОВ ===
       if (data.nodeType === 'office') {
@@ -3326,108 +3369,6 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
     const rFooter2 = ws2.addRow([`Документ сформирован: ${dateStr} | Всего позиций: ${position - 1}`]);
     ws2.mergeCells('A' + rFooter2.number + ':I' + rFooter2.number);
     rFooter2.height = 20; applyStyle(rFooter2.getCell(1), 'footer');
-
-
-    // ================= ЛИСТ 3: РАСШИФРОВКА МАРКИРОВКИ (СКРЫТ) =================
-    const ws3 = workbook.addWorksheet('3. Расшифровка маркировки', { state: 'hidden' });
-    ws3.columns = [
-      { width: 15 }, 
-      { width: 25 }, 
-      { width: 100, style: { alignment: { wrapText: true, vertical: 'top' } } }
-    ];
-
-    const headerRow3 = ws3.addRow(['Пример', 'Наименование', 'Примечание']);
-    headerRow3.height = 35;
-    headerRow3.eachCell(cell => applyStyle(cell, 'tableHeader'));
-
-    const addDecRow = (example, part, desc) => {
-      const row = ws3.addRow([example, part, desc]);
-      row.height = 25;
-      applyStyle(row.getCell(1), 'decExample');
-      applyStyle(row.getCell(2), 'decPart');
-      applyStyle(row.getCell(3), 'decDesc');
-    };
-
-    addDecRow('6', '6', 'Количество отводов (квартир) в узле');
-    addDecRow('L', 'L / R / R/L / L/R', 'Сторона подключения:\nL — левое\nR — правое\nR/L — зеркальное (подающий справа)\nL/R — зеркальное (подающий слева)');
-    addDecRow('V', 'V / T / X', 'Тип подключения:\nV — Г-образное\nT — Т-образное\nX — другое\nПусто — прямое');
-    addDecRow('K', 'M / K / B / BK / F / FK', 'Исполнение:\nM — модуль\nK — с кронштейном\nB — шкаф\nBK — шкаф с кроншт.\nF — рамка\nFK — рамка с кроншт.');
-    addDecRow('.32.', '.32.', 'Диаметр подключения к стояку, DN15-DN65');
-    addDecRow('HM25', 'HM25', 'Регулятор перепада давления (РПД), DN15-DN32');
-    addDecRow('.25.', '.25.', 'Диаметр клапана-партнёра, DN15-DN32.\nПусто — без клапана-партнёра');
-    addDecRow('HS-C', 'HS-C / HC', 'Балансировочный клапан:\nHS-C — HitermSET-C\nHC — Hiterm Combi\nПусто — без балансировки на отводах');
-    addDecRow('.0.', '.0.', 'Ручной воздухоотводчик.\nПусто — отсутствует');
-    addDecRow('50', '50', 'Диаметр коллектора, DN25-DN80');
-    addDecRow('St', 'St / Sst', 'Материал коллектора:\nSt — чёрная сталь\nSst — нержавеющая AISI 304');
-    addDecRow('.UHIT', '.UHIT / .HIT', 'Приборы учёта:\n.UHIT — ультразвук\n.HIT — мех.\n"со вставкой" — ремонтная вставка\n"без ТС" — без учёта');
-
-    ws3.addRow([]);
-    const rSection3 = ws3.addRow(['Маркировки по вашему проекту']);
-    ws3.mergeCells('A' + rSection3.number + ':C' + rSection3.number);
-    rSection3.height = 30; applyStyle(rSection3.getCell(1), 'section');
-
-    let hasNodes = false;
-    blocks.forEach((block, idx) => {
-      const typeId = parseInt(block.dataset.typeId);
-      const data = nodeTypesData[typeId];
-      if (!data) return;
-      hasNodes = true;
-      const marketing = buildMarketing(typeId);
-      
-      let description = '';
-      const execText = document.querySelector('input[name="execution"]:checked')?.value;
-      let nodeTypeText = '';
-      if (execText === 'module') nodeTypeText = 'Этажный модуль HitermBOX';
-      else if (execText === 'cabinet') nodeTypeText = 'Этажный шкаф HitermBOX';
-      else if (execText === 'frame') nodeTypeText = 'Этажный модуль со встр.рамой HitermBOX';
-      else nodeTypeText = 'Этажный узел';
-      
-      description += `${nodeTypeText} на ${data.apartments} ${getNoun(data.apartments, 'отвод', 'отвода', 'отводов')}, `;
-      if (data.side === 'left') description += 'левое подключение, ';
-      else if (data.side === 'right') description += 'правое подключение, ';
-      else if (data.side === 'mirror_rl') description += 'зеркальное подключение R/L (подающий справа, обратный слева), ';
-      else if (data.side === 'mirror_lr') description += 'зеркальное подключение L/R (подающий слева, обратный справа), ';
-      if (data.connection === 'straight') description += 'прямое подключение, ';
-      else if (data.connection === 'g_shape') description += 'Г-образное подключение (V), ';
-      else if (data.connection === 't_shape') description += 'Т-образное подключение (T), ';
-      else if (data.connection === 'other' && data.connOtherDesc) description += `${data.connOtherDesc}, `;
-      
-      if (execText === 'module') description += 'модуль';
-      else if (execText === 'cabinet') description += 'шкаф';
-      else if (execText === 'frame') description += 'модуль со встр.рамой';
-      if (document.querySelector('input[name="bracket"]').checked) description += ' с кронштейном, ';
-      if (data.dnStand) description += `DN подключения ${data.dnStand} мм, `;
-      if (data.dnRpd) description += `РПД DN${data.dnRpd}, `;
-      if (data.partnerValve && data.partnerValveDn) description += `клапан-партнёр DN${data.partnerValveDn}, `;
-      
-      const material = document.querySelector('input[name="material"]:checked')?.value;
-      const materialText = material === 'aisi304' ? 'нержавеющей стали AISI 304' : 'чёрной стали';
-      const valveVal = document.querySelector('input[name="balance_valve"]:checked')?.value || 'none';
-      if (valveVal === 'hiterset_c') description += 'клапаны на отводах HitermSET-C, ';
-      else if (valveVal === 'combi') description += 'клапаны на отводах Hiterm Combi, ';
-      else description += 'без балансировочных клапанов на отводах, ';
-      description += `${airVentText.toLowerCase()} воздухоотводчик, коллектор DN${data.dnColl || '?'} из ${materialText}`;
-
-      const rowM = ws3.addRow(['№' + (idx + 1) + ': ' + marketing]);
-      ws3.mergeCells('A' + rowM.number + ':C' + rowM.number);
-      rowM.height = 28; applyStyle(rowM.getCell(1), 'marking');
-
-      const rowD = ws3.addRow([description]);
-      ws3.mergeCells('A' + rowD.number + ':C' + rowD.number);
-      rowD.height = 40; applyStyle(rowD.getCell(1), 'decDesc');
-    });
-
-    if (!hasNodes) {
-      const rowNote = ws3.addRow(['Узлы ещё не добавлены. Перейдите на лист "2. Спецификация оборудования" и добавьте типы узлов.']);
-      ws3.mergeCells('A' + rowNote.number + ':C' + rowNote.number);
-      rowNote.height = 30; applyStyle(rowNote.getCell(1), 'note');
-    }
-
-    ws3.addRow([]);
-    const rFooter3 = ws3.addRow(['Документ сформирован: ' + dateStr]);
-    ws3.mergeCells('A' + rFooter3.number + ':C' + rFooter3.number);
-    rFooter3.height = 20; applyStyle(rFooter3.getCell(1), 'footer');
-
 
     // === СОХРАНЕНИЕ ФАЙЛА ===
     const buffer = await workbook.xlsx.writeBuffer();
@@ -3528,6 +3469,12 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
       Object.keys(nodeTypesData).forEach(tid => updateMarketing(parseInt(tid)));
     });
   });
+    document.getElementById('consentCheckbox').addEventListener('change', function() {
+    const consentErr = document.getElementById('consentError');
+    if (this.checked && consentErr) consentErr.style.display = 'none';
+    const validationErrors = document.getElementById('validationErrors');
+    if (validationErrors && validationErrors.style.display === 'block') updateErrorList();
+  });
   updateValveSelection();
   updateDispatchVisibility();
   addNodeType();
@@ -3552,10 +3499,13 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
         heat_meter: document.querySelector('input[name="heat_meter"]:checked')?.value,
         dispatch: document.querySelector('input[name="dispatch"]:checked')?.value,
         balance_valve: document.querySelector('input[name="balance_valve"]:checked')?.value,
+        consent: document.getElementById('consentCheckbox').checked,
         air_vent: document.querySelector('input[name="air_vent"]:checked')?.value,
+        consent: document.getElementById('consentCheckbox').checked,
         nodeTypes: nodeTypesData,
         nodeTypeCounter: nodeTypeCounter
       };
+      
       const jsonString = JSON.stringify(formData);
       const encoded = btoa(unescape(encodeURIComponent(jsonString)));
       window.location.hash = encoded;
@@ -3580,6 +3530,7 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
       setChecked('material', formData.material); setChecked('execution', formData.execution);
       setChecked('heat_meter', formData.heat_meter); setChecked('dispatch', formData.dispatch);
       setChecked('balance_valve', formData.balance_valve);
+      if (formData.consent) document.getElementById('consentCheckbox').checked = true;
       if (formData.air_vent) setChecked('air_vent', formData.air_vent);
       if (formData.bracket) { const el = document.querySelector('input[name="bracket"]'); if (el) el.checked = true; }
 
@@ -3657,7 +3608,7 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
 <div style="margin-top: 20px; padding: 15px 20px; background: #fff5f2; border: 2px dashed #de4f2f; border-radius: 8px; text-align: center;">
   <strong style="color: #de4f2f; font-size: 15px;">📐 Нужны чертежи?</strong>
   <p style="margin: 8px 0 0 0; font-size: 14px; color: #333;">
-    Готовые чертежи типовых узлов HitermBOX для вашего проекта. <br>
+    Готовые чертежи узлов HitermBOX для вашего проекта. <br>
     <span style="font-size: 12px; color: #7f8c8d;">(Скачивание начнётся автоматически, регистрация не требуется)</span>
   </p>
   
@@ -3667,20 +3618,22 @@ window.applyRecommendedDN = function(typeId, field, dnValue) {
 </div>
 
 <script>
-// === 1. ФУНКЦИЯ ТОЛЬКО ДЛЯ QR-КОДА (REVIT) ===
+// === ФУНКЦИЯ ТОЛЬКО ДЛЯ QR-КОДА (REVIT, папка "Отопление") ===
 window.downloadRevitLibrary = async function() {
-  const link = 'https://disk.yandex.ru/d/Oy2xSOngsnEKuA';
-  
+  const link = 'https://disk.yandex.ru/d/Oy2xSOngsnEKuA/Отопление';
+  const baseLink = 'https://disk.yandex.ru/d/Oy2xSOngsnEKuA';
+  const subPath = '/Отопление';
+
   const statusDiv = document.createElement('div');
   statusDiv.style.cssText = 'position: fixed; top: 20px; right: 20px; background: #333; color: #fff; padding: 12px 20px; border-radius: 6px; z-index: 9999; font-size: 14px;';
   statusDiv.textContent = '⏳ Пробуем скачать...';
   document.body.appendChild(statusDiv);
 
   try {
-    const apiUrl = `https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key=${encodeURIComponent(link)}`;
+    const apiUrl = `https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key=${encodeURIComponent(baseLink)}&path=${encodeURIComponent(subPath)}`;
     const response = await fetch(apiUrl);
     const data = await response.json();
-    
+
     if (data.href && response.ok) {
       statusDiv.style.background = '#27ae60';
       statusDiv.textContent = '✅ Скачивание!';
@@ -3690,7 +3643,7 @@ window.downloadRevitLibrary = async function() {
       throw new Error('Не удалось');
     }
   } catch (error) {
-    // Если не вышло скачать напрямую, просто открываем Яндекс.Диск
+    // Если скачать напрямую не вышло — открываем нужную папку на диске
     statusDiv.style.background = '#f39c12';
     statusDiv.textContent = '⚠️ Открываем диск...';
     setTimeout(() => {
