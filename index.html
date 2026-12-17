@@ -7,14 +7,19 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
 <style>
-  * {
-  font-size: 14px !important;
-  line-height: 1.4 !important;
+body {
+  font-size: 16px; /* Нормальный базовый размер */
+  line-height: 1.5;
+  font-family: 'Roboto', 'Segoe UI', Arial, sans-serif;
+  background: #f4f6f8;
+  margin: 0;
+  padding: 20px;
+  color: #222;
 }
 
-body {
-  font-size: 14px !important;
-  zoom: 1 !important;
+/* Оставляем заголовкам их естественные размеры */
+h1, h2, h3, h4, h5, h6 {
+  font-size: inherit !important; /* Не переопределять */
 }
   .btn-excel {
     animation: pulseExcel 2.5s infinite ease-in-out;
